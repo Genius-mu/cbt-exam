@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+/* Change the colours here and the whole app follows. */
+@theme {
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --color-brand: #5b21b6;
+  --color-deep: #3b0f86;
+  --color-pick: #ede5fd;
+  --color-field: #f4effd;
+  --color-line: #d6c9f0;
+  --color-ink: #1f1235;
+  --color-soft: #62547d;
+  --color-flag: #ffc53d;
+}
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-field);
+  color: var(--color-ink);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-flag);
+  outline-offset: 2px;
+}
