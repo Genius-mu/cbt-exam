@@ -10,11 +10,11 @@ export const generateStaticParams = () => courses.map((c) => ({ code: c.slug }))
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const course = findCourse((await params).code);
-  return { title: course ? `${course.code} CBT` : "Course not found" };
+  return { title: course ? `${course.code} ${course.title}` : "Course not found" };
 }
 
 export default async function ExamPage({ params }: Props) {
   const course = findCourse((await params).code);
   if (!course) notFound();
-  return <ExamRoom course={course} />;
+  return <ExamRoom slug={course.slug} />;
 }
