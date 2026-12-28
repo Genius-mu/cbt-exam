@@ -1,20 +1,29 @@
 @import "tailwindcss";
 
-/* Change the colours here and the whole app follows. */
+/* The site's colours. Each course can override them: see src/data/courses.ts */
 @theme {
   --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: var(--font-besley), Georgia, serif;
   --color-brand: #5b21b6;
-  --color-deep: #3b0f86;
-  --color-pick: #ede5fd;
-  --color-field: #f4effd;
-  --color-line: #d6c9f0;
-  --color-ink: #1f1235;
-  --color-soft: #62547d;
+  --color-deep: #35107a;
+  --color-pick: #efe8fd;
+  --color-field: #f3eefd;
+  --color-pop: #ffc53d;
+  --color-line: #ddd2f0;
+  --color-ring: #a88fd8;
+  --color-ink: #1d1033;
+  --color-soft: #5a4c74;
   --color-flag: #ffc53d;
+  --shadow-sheet: 0 1px 2px rgb(40 12 90 / 0.1), 0 30px 60px -30px rgb(40 12 90 / 0.45);
 }
 
 :root {
   color-scheme: light;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 24px;
 }
 
 body {
@@ -22,11 +31,163 @@ body {
   color: var(--color-ink);
 }
 
-button:not(:disabled) {
-  cursor: pointer;
+@layer base {
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-flag);
+    outline-offset: 2px;
+  }
+
+  dialog::backdrop {
+    background: rgb(30 8 66 / 0.65);
+  }
+
+  dialog[open] {
+    animation: rise 0.22s ease-out;
+  }
 }
 
-:focus-visible {
-  outline: 3px solid var(--color-flag);
-  outline-offset: 2px;
+@utility btn {
+  display: inline-flex;
+  min-height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 12px;
+  padding-inline: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, translate 0.1s;
+
+  &:active:not(:disabled) {
+    translate: 0 1px;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+@utility btn-main {
+  background: var(--color-brand);
+  color: white;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -3px 0 rgb(0 0 0 / 0.18);
+
+  &:hover:not(:disabled) {
+    background: var(--color-deep);
+  }
+}
+
+@utility btn-pop {
+  background: var(--color-pop);
+  color: var(--color-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), inset 0 -3px 0 rgb(0 0 0 / 0.14);
+
+  &:hover:not(:disabled) {
+    background: white;
+  }
+}
+
+@utility btn-plain {
+  border: 1.5px solid var(--color-line);
+  background: white;
+
+  &:hover:not(:disabled) {
+    border-color: var(--color-brand);
+  }
+}
+
+@utility btn-ghost {
+  border: 1.5px solid rgb(255 255 255 / 0.45);
+  color: white;
+
+  &:hover:not(:disabled) {
+    border-color: white;
+    background: rgb(255 255 255 / 0.12);
+  }
+}
+
+/* A lit cover: brighter at the top left, deep at the edges */
+@utility cover {
+  background: radial-gradient(120% 130% at 12% 0%, var(--color-brand), var(--color-deep) 72%);
+  color: white;
+}
+
+/* A question paper with more sheets under it */
+@utility paper {
+  position: relative;
+  border-radius: 14px;
+  background: white;
+  box-shadow: var(--shadow-sheet);
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 14px;
+    background: color-mix(in oklab, var(--color-pick), white 35%);
+    box-shadow: 0 1px 3px rgb(40 12 90 / 0.18);
+    transform: rotate(0.9deg) translate(3px, 5px);
+  }
+
+  &::after {
+    z-index: -2;
+    background: var(--color-pick);
+    transform: rotate(-0.8deg) translate(-3px, 9px);
+  }
+}
+
+/* Shading a bubble, only when the student picks it */
+@keyframes shade {
+  from {
+    scale: 0.6;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 14px;
+  }
+}
+
+@keyframes dial {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
+.shade {
+  animation: shade 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.turn {
+  animation: rise 0.2s ease-out;
+}
+
+.dial {
+  animation: dial 1s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

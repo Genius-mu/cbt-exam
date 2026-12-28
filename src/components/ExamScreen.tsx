@@ -1,204 +1,299 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Flag } from "lucide-react";
-import type { Course } from "@/data/courses";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Calculator as CalculatorIcon, ChevronLeft, ChevronRight, Flag, Grid3x3 } from "lucide-react";
+import { type Course, type Letter, LETTERS } from "@/data/types";
 import { type Attempt, useExam } from "@/store/exam";
-
-const LETTERS = "ABCD";
-const plain =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-line bg-white px-4 font-semibold hover:border-brand disabled:opacity-40 disabled:hover:border-line";
-const solid =
-  "inline-flex min-h-12 items-center justify-center gap-2 rounded-md bg-brand px-5 font-semibold text-white hover:bg-deep disabled:opacity-40";
+import AnswerSheet from "./AnswerSheet";
+import Calculator from "./Calculator";
+import CourseArt from "./CourseArt";
 
 export default function ExamScreen({ course, attempt }: { course: Course; attempt: Attempt }) {
+  const { slug, questions } = course;
+  const { order, at, answers, flags, endsAt } = attempt;
+  const practice = attempt.mode === "practice";
+
+  const student = useExam((s) => s.student);
   const update = useExam((s) => s.update);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const submitAttempt = useExam((s) => s.submit);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
+  const reason = useRef<HTMLDivElement>(null);
+  const [calculator, setCalculator] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
-  const { slug, questions } = course;
-  const { at, answers, flags, endsAt } = attempt;
-  const question = questions[at];
-  const total = questions.length;
-  const answered = Object.keys(answers).length;
-  const unanswered = total - answered;
+  const total = order.length;
+  const id = order[at];
+  const question = questions[id];
+  const mine = answers[id];
+  const revealed = practice && mine !== undefined;
+  const unanswered = order.filter((q) => !(q in answers)).length;
 
-  const seconds = Math.max(0, Math.ceil((endsAt - now) / 1000));
+  const seconds = endsAt ? Math.max(0, Math.ceil((endsAt - now) / 1000)) : 0;
   const clock = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const timeLeft = Math.min(100, (seconds / (course.minutes * 60)) * 100);
-  const low = seconds <= 120;
+  const low = !practice && seconds <= 120;
+  const strip = practice ? ((total - unanswered) / total) * 100 : (seconds / (course.minutes * 60)) * 100;
 
-  const go = (i: number) => update(slug, () => ({ at: Math.min(total - 1, Math.max(0, i)) }));
-  const choose = (i: number) => update(slug, (a) => ({ answers: { ...a.answers, [a.at]: i } }));
-  const submit = () => update(slug, () => ({ submitted: true }));
+  const submit = useCallback(() => {
+    submitAttempt(slug);
+    window.scrollTo(0, 0);
+  }, [slug, submitAttempt]);
 
-  // Countdown, with automatic submission at zero
-  useEffect(() => {
-    const tick = () => {
-      setNow(Date.now());
-      if (Date.now() >= endsAt) update(slug, () => ({ submitted: true }));
-    };
-    const id = setInterval(tick, 500);
-    return () => clearInterval(id);
-  }, [endsAt, slug, update]);
+  const go = useCallback(
+    (position: number) => update(slug, (a) => ({ at: Math.min(a.order.length - 1, Math.max(0, position)) })),
+    [slug, update],
+  );
 
-  // Keyboard: A to D answers, N is next, P is previous
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (dialog.current?.open || e.ctrlKey || e.metaKey || e.altKey) return;
-      const key = e.key.toUpperCase();
-      const option = key.length === 1 ? LETTERS.indexOf(key) : -1;
+  const choose = useCallback(
+    (letter: Letter) =>
       update(slug, (a) => {
-        if (option >= 0 && option < questions[a.at].options.length) return { answers: { ...a.answers, [a.at]: option } };
-        if (key === "N") return { at: Math.min(questions.length - 1, a.at + 1) };
-        if (key === "P") return { at: Math.max(0, a.at - 1) };
-        return {};
-      });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [slug, questions, update]);
+        const q = a.order[a.at];
+        // Practice shows the answer straight away, so the first pick is final.
+        if (a.mode === "practice" && q in a.answers) return {};
+        return { answers: { ...a.answers, [q]: letter } };
+      }),
+    [slug, update],
+  );
 
-  function clearAnswer() {
+  function clear() {
     update(slug, (a) => {
       const rest = { ...a.answers };
-      delete rest[a.at];
+      delete rest[id];
       return { answers: rest };
     });
   }
 
+  // Countdown, with automatic submission at zero
+  useEffect(() => {
+    if (!endsAt) return;
+    const timer = setInterval(() => {
+      setNow(Date.now());
+      if (Date.now() >= endsAt) submit();
+    }, 500);
+    return () => clearInterval(timer);
+  }, [endsAt, submit]);
+
+  // Keyboard: A to D answers, N is next, P is previous
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (confirm.current?.open || sheet.current?.open || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toUpperCase();
+      const letter = LETTERS.find((l) => l === key);
+      if (letter) choose(letter);
+      else if (key === "N") go(at + 1);
+      else if (key === "P") go(at - 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [at, choose, go]);
+
+  // Practice: bring the explanation above the buttons once it appears
+  useEffect(() => {
+    if (revealed) reason.current?.scrollIntoView({ block: "nearest" });
+  }, [revealed, id]);
+
+  const finish = practice ? "Finish practice" : "Submit exam";
+
   return (
     <>
-      <header className="sticky top-0 z-10 bg-brand text-white">
-        <div className="flex items-center justify-between gap-4 px-5 py-3 sm:px-8">
+      <header className="cover sticky top-0 z-10 shadow-lg shadow-deep/25">
+        <div className="absolute inset-0 overflow-hidden mask-x-from-60%" aria-hidden>
+          <CourseArt art={course.theme.art} className="absolute -top-24 left-[42%] h-72 w-auto opacity-50 max-sm:hidden" />
+        </div>
+        <div className="relative mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-bold sm:text-xl">
+            <h1 className="truncate font-display text-2xl font-bold">
               {course.code}
-              <span className="font-medium max-sm:hidden"> {course.title}</span>
+              <span className="font-sans text-lg font-semibold max-md:hidden">&ensp;{course.title}</span>
             </h1>
-            <p className="truncate text-sm">
-              {attempt.name}, {attempt.matric}
+            <p className="truncate text-sm text-white/85">
+              {student.name}, {student.matric}
             </p>
           </div>
-          <p className="shrink-0 text-right text-sm">
-            <b className={`block text-3xl leading-none tabular-nums ${low ? "text-flag" : ""}`}>{clock}</b>
-            time left
-          </p>
+          {practice ? (
+            <p className="shrink-0 font-semibold">Practice, no clock</p>
+          ) : (
+            <p className="shrink-0 text-right text-sm text-white/85">
+              <b className={`block text-4xl leading-none font-extrabold tabular-nums ${low ? "text-flag" : "text-white"}`}>
+                {clock}
+              </b>
+              time left
+            </p>
+          )}
         </div>
-        {/* The strip drains as time runs out */}
-        <div className="h-1.5 bg-deep" aria-hidden>
-          <div className={`h-full ${low ? "bg-flag" : "bg-[#c9b1fa]"}`} style={{ width: `${timeLeft}%` }} />
+        {/* Exam: drains with the clock. Practice: fills as you answer. */}
+        <div className="relative h-2 bg-black/35" aria-hidden>
+          <div className={`h-full ${low ? "bg-flag" : "bg-pop"}`} style={{ width: `${Math.min(100, strip)}%` }} />
         </div>
+        <p className="sr-only" role="status">
+          {low ? "Two minutes or less left" : ""}
+        </p>
       </header>
 
-      <main className="grid flex-1 md:grid-cols-[minmax(0,1fr)_320px]">
-        <section className="flex flex-col bg-white px-5 pt-6 sm:px-8 md:pt-9">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-bold text-brand">
-              Question {at + 1} of {total}
+      <main className="mx-auto grid w-full max-w-6xl relative z-0 flex-1 items-start gap-8 sm:px-8 sm:py-10 md:grid-cols-[minmax(0,1fr)_300px]">
+        <section className="flex flex-col bg-white px-5 pt-6 max-sm:min-h-full sm:paper sm:px-10 sm:pt-8 md:min-h-[620px]">
+          <div className="flex items-center justify-between gap-3 border-b-2 border-dashed border-line pb-5">
+            <h2 className="font-display text-xl font-bold text-brand sm:text-2xl">
+              Question {at + 1} <span className="font-sans text-base font-semibold text-soft">of {total}</span>
             </h2>
-            <button
-              className={flags[at] ? `${plain} border-flag bg-flag` : plain}
-              aria-pressed={!!flags[at]}
-              onClick={() => update(slug, (a) => ({ flags: { ...a.flags, [a.at]: !a.flags[a.at] } }))}
-            >
-              <Flag size={18} aria-hidden /> {flags[at] ? "Flagged" : "Flag"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                className="btn btn-plain max-sm:px-3.5"
+                aria-pressed={calculator}
+                onClick={() => setCalculator((c) => !c)}
+              >
+                <CalculatorIcon size={18} aria-hidden /> <span className="max-sm:sr-only">Calculator</span>
+              </button>
+              <button
+                className={`btn max-sm:px-3.5 ${flags[id] ? "border-[1.5px] border-flag bg-flag" : "btn-plain"}`}
+                aria-pressed={!!flags[id]}
+                onClick={() => update(slug, (a) => ({ flags: { ...a.flags, [id]: !a.flags[id] } }))}
+              >
+                <Flag size={18} aria-hidden /> <span className="max-sm:sr-only">Flag</span>
+              </button>
+            </div>
           </div>
 
-          <p className="my-6 max-w-2xl text-xl leading-snug font-semibold sm:text-2xl">{question.text}</p>
+          <p key={`text-${id}`} className="turn my-7 max-w-2xl text-balance text-2xl leading-snug font-bold tracking-tight sm:text-[28px]">{question.text}</p>
 
-          <fieldset key={at} className="max-w-3xl space-y-3">
+          <fieldset key={id} className="space-y-3">
             <legend className="sr-only">Choose one answer</legend>
-            {question.options.map((option, i) => (
-              <label
-                key={option}
-                className="group flex min-h-15 cursor-pointer items-center gap-4 rounded-lg border-2 border-line px-4 py-2 text-lg hover:border-brand has-checked:border-brand has-checked:bg-pick has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-flag"
-              >
-                <input
-                  type="radio"
-                  name="answer"
-                  className="sr-only"
-                  checked={answers[at] === i}
-                  onChange={() => choose(i)}
-                />
-                <span className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-brand font-bold text-brand group-has-checked:bg-brand group-has-checked:text-white">
-                  {LETTERS[i]}
-                </span>
-                {option}
-              </label>
-            ))}
+            {question.options.map((option, i) => {
+              const letter = LETTERS[i];
+              const right = revealed && letter === question.answer;
+              const wrong = revealed && letter === mine && !right;
+              return (
+                <label
+                  key={letter}
+                  className={`group flex min-h-15 items-center gap-4 rounded-xl border-2 px-4 py-2.5 text-lg has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-flag ${
+                    revealed
+                      ? right
+                        ? "border-brand bg-pick font-semibold"
+                        : "border-line"
+                      : "cursor-pointer border-line hover:border-brand has-checked:border-brand has-checked:bg-pick"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="answer"
+                    className="sr-only"
+                    checked={mine === letter}
+                    disabled={revealed}
+                    onChange={() => choose(letter)}
+                  />
+                  <span
+                    className={`grid size-10 shrink-0 place-items-center rounded-full border-[1.5px] font-bold transition-colors motion-reduce:transition-none ${
+                      right || (!revealed && mine === letter)
+                        ? "shade border-brand bg-brand text-white"
+                        : wrong
+                          ? "shade border-ink bg-ink text-white"
+                          : "border-ring text-brand"
+                    }`}
+                  >
+                    {letter}
+                  </span>
+                  <span className="min-w-0 flex-1">{option}</span>
+                  {(right || wrong) && <span className="text-base font-bold">{right ? "Correct" : "Your answer"}</span>}
+                </label>
+              );
+            })}
           </fieldset>
 
-          <div className="sticky bottom-0 mt-auto flex gap-3 bg-white pt-6 pb-5">
-            <button className={plain} disabled={at === 0} onClick={() => go(at - 1)}>
-              <ChevronLeft size={18} aria-hidden /> Previous
+          <div role="status" ref={reason} className="scroll-mb-32">
+            {revealed && (
+              <p className="turn mt-6 rounded-xl bg-pick p-5 text-lg">
+                <b>{mine === question.answer ? "You got it." : `The answer is ${question.answer}.`}</b> {question.why}
+              </p>
+            )}
+          </div>
+
+          <div className="sticky bottom-0 mt-auto flex gap-2.5 bg-white pt-6 pb-5 sm:rounded-b-[14px] sm:pb-8">
+            <button className="btn btn-plain max-sm:px-3.5" disabled={at === 0} onClick={() => go(at - 1)}>
+              <ChevronLeft size={18} aria-hidden /> <span className="max-sm:sr-only">Previous</span>
             </button>
-            <button className={solid} disabled={at === total - 1} onClick={() => go(at + 1)}>
-              Next <ChevronRight size={18} aria-hidden />
+            <button className="btn btn-plain max-md:flex-1 md:hidden" onClick={() => sheet.current?.showModal()}>
+              <Grid3x3 size={18} aria-hidden /> Answer sheet
             </button>
-            <button className={`${plain} ml-auto`} disabled={!(at in answers)} onClick={clearAnswer}>
-              Clear
-            </button>
+            {at < total - 1 ? (
+              <button className="btn btn-main" onClick={() => go(at + 1)}>
+                Next <ChevronRight size={18} aria-hidden />
+              </button>
+            ) : (
+              <button className="btn btn-main" onClick={() => confirm.current?.showModal()}>
+                {practice ? "Finish" : "Submit"}
+              </button>
+            )}
+            {!practice && (
+              <button className="btn btn-plain ml-auto max-sm:hidden" disabled={mine === undefined} onClick={clear}>
+                Clear answer
+              </button>
+            )}
           </div>
         </section>
 
-        <aside className="flex flex-col gap-5 border-line px-5 py-6 max-md:border-t md:border-l md:px-7 md:pt-9">
-          <div>
-            <h2 className="text-lg font-bold">Answer sheet</h2>
-            <p className="text-soft">
-              {answered} of {total} answered
-            </p>
-          </div>
-          <div className="grid grid-cols-5 justify-items-center gap-3">
-            {questions.map((_, i) => {
-              const isDone = i in answers;
-              return (
-                <button
-                  key={i}
-                  onClick={() => go(i)}
-                  aria-current={i === at}
-                  aria-label={`Question ${i + 1}, ${isDone ? "answered" : "not answered"}${flags[i] ? ", flagged" : ""}`}
-                  className={`relative size-11 rounded-full border-2 border-brand font-bold tabular-nums ${isDone ? "bg-brand text-white" : "bg-white text-brand hover:bg-pick"} ${i === at ? "ring-3 ring-ink ring-offset-2 ring-offset-field" : ""}`}
-                >
-                  {i + 1}
-                  {flags[i] && (
-                    <span className="absolute -top-1.5 -right-1.5 size-4.5 rounded-full border-2 border-field bg-flag" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-          <p className="text-sm text-soft">Shaded means answered. A yellow dot means flagged.</p>
-          <p className="text-sm text-soft max-md:hidden">
-            Keyboard: A to D to answer, N for next, P for previous.
-          </p>
-          <button className={`${solid} mt-auto w-full`} onClick={() => dialog.current?.showModal()}>
-            Submit exam
+        <aside className="sticky top-28 rounded-2xl bg-white p-6 shadow-sheet max-md:hidden">
+          <AnswerSheet attempt={attempt} onPick={go} />
+          <p className="mt-2 text-sm text-soft">Keys: A to D to answer, N for next, P for previous.</p>
+          <button className="btn btn-main mt-6 w-full" onClick={() => confirm.current?.showModal()}>
+            {finish}
           </button>
+          <Link href="/" className="mt-2 flex min-h-11 items-center justify-center font-semibold text-brand hover:underline">
+            {practice ? "Leave and finish later" : "Leave, clock keeps running"}
+          </Link>
         </aside>
       </main>
 
+      {calculator && <Calculator onClose={() => setCalculator(false)} />}
+
       <dialog
-        ref={dialog}
-        aria-labelledby="submit-title"
-        className="m-auto w-[min(420px,calc(100vw-32px))] rounded-lg bg-white p-6 text-ink backdrop:bg-deep/70"
+        ref={sheet}
+        aria-label="Answer sheet"
+        className="mx-auto mt-auto mb-0 max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-6 text-ink"
       >
-        <h2 id="submit-title" className="text-2xl font-bold">
-          Submit your exam?
+        <AnswerSheet
+          attempt={attempt}
+          onPick={(i) => {
+            go(i);
+            sheet.current?.close();
+          }}
+        />
+        <div className="mt-6 grid gap-2.5">
+          <button
+            className="btn btn-main"
+            onClick={() => {
+              sheet.current?.close();
+              confirm.current?.showModal();
+            }}
+          >
+            {finish}
+          </button>
+          <button className="btn btn-plain" onClick={() => sheet.current?.close()}>
+            Back to question {at + 1}
+          </button>
+        </div>
+      </dialog>
+
+      <dialog
+        ref={confirm}
+        aria-labelledby="confirm-title"
+        className="m-auto w-[min(440px,calc(100vw-32px))] rounded-2xl bg-white p-7 text-ink"
+      >
+        <h2 id="confirm-title" className="font-display text-2xl font-bold">
+          {practice ? "Finish this practice?" : "Submit your exam?"}
         </h2>
-        <p className="mt-2">
+        <p className="mt-2 text-lg text-soft">
           {unanswered
             ? `You still have ${unanswered} unanswered question${unanswered > 1 ? "s" : ""}. `
             : "You answered every question. "}
           You can&apos;t change your answers after this.
         </p>
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <button className={plain} onClick={() => dialog.current?.close()}>
+        <div className="mt-7 grid gap-2.5 sm:grid-cols-2">
+          <button className="btn btn-plain" onClick={() => confirm.current?.close()}>
             Keep working
           </button>
-          <button className={solid} onClick={submit}>
-            Submit exam
+          <button className="btn btn-main" onClick={submit}>
+            {finish}
           </button>
         </div>
       </dialog>
